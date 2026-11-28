@@ -102,6 +102,86 @@
       "knowledgePoints": ["有理数乘方", "运算顺序"],
       "difficulty": "基础",
       "source": "公共题库·有理数"
+    },
+    {
+      "subject": "数学",
+      "grade": "初二",
+      "questionText": "已知一次函数 y = kx + b 经过点 (1, 3) 和 (2, 5)，求 k 和 b 的值。",
+      "correctAnswer": "代入两点得方程组：k+b=3，2k+b=5。两式相减得 k=2，代回得 b=1。故 y=2x+1。",
+      "errorType": "方法不会",
+      "knowledgePoints": ["一次函数", "待定系数法", "二元一次方程组"],
+      "difficulty": "中等",
+      "source": "公共题库·函数"
+    },
+    {
+      "subject": "数学",
+      "grade": "初二",
+      "questionText": "一个多边形的内角和是 1080°，求这个多边形的边数。",
+      "correctAnswer": "设边数为 n，内角和 (n-2)×180°=1080°，得 n-2=6，n=8。是八边形。",
+      "errorType": "方法不会",
+      "knowledgePoints": ["多边形内角和", "方程思想"],
+      "difficulty": "基础",
+      "source": "公共题库·多边形"
+    },
+    {
+      "subject": "数学",
+      "grade": "初三",
+      "questionText": "已知关于 x 的一元二次方程 x² - 4x + m = 0 有两个相等的实数根，求 m 的值。",
+      "correctAnswer": "由判别式 Δ=b²-4ac=16-4m=0，解得 m=4。",
+      "errorType": "方法不会",
+      "knowledgePoints": ["一元二次方程", "根的判别式"],
+      "difficulty": "中等",
+      "source": "公共题库·方程"
+    },
+    {
+      "subject": "数学",
+      "grade": "初一",
+      "questionText": "计算：|-3| - (-2) + (-1)²⁰²⁶ 的值。",
+      "correctAnswer": "|-3|=3；-(-2)=+2；(-1)的偶数次方=1。故 3+2+1=6。",
+      "errorType": "粗心马虎",
+      "knowledgePoints": ["绝对值", "有理数运算", "乘方符号"],
+      "difficulty": "基础",
+      "source": "公共题库·有理数"
+    },
+    {
+      "subject": "物理",
+      "grade": "初二",
+      "questionText": "某物体做匀速直线运动，速度为 15 m/s，求它通过 900 m 路程所需的时间。",
+      "correctAnswer": "由 v=s/t 得 t=s/v=900/15=60 s。",
+      "errorType": "方法不会",
+      "knowledgePoints": ["速度公式", "公式变形"],
+      "difficulty": "基础",
+      "source": "公共题库·运动学"
+    },
+    {
+      "subject": "化学",
+      "grade": "初三",
+      "questionText": "实验室用大理石（主要成分 CaCO₃）与稀盐酸反应制取二氧化碳，写出反应的化学方程式。",
+      "correctAnswer": "CaCO₃ + 2HCl = CaCl₂ + H₂O + CO₂↑。",
+      "errorType": "方法不会",
+      "knowledgePoints": ["化学方程式", "气体制备", "配平"],
+      "difficulty": "中等",
+      "source": "公共题库·气体制备"
+    },
+    {
+      "subject": "英语",
+      "grade": "初二",
+      "questionText": "用所给词的适当形式填空：If it ______ (rain) tomorrow, we will stay at home.",
+      "correctAnswer": "rains。if 引导的条件状语从句遵循「主将从现」，主语 it 为第三人称单数。",
+      "errorType": "方法不会",
+      "knowledgePoints": ["条件状语从句", "主将从现", "第三人称单数"],
+      "difficulty": "中等",
+      "source": "公共题库·从句"
+    },
+    {
+      "subject": "语文",
+      "grade": "初三",
+      "questionText": "默写：《岳阳楼记》中「先天下之忧而忧，______」。",
+      "correctAnswer": "后天下之乐而乐。",
+      "errorType": "粗心马虎",
+      "knowledgePoints": ["古诗文默写", "岳阳楼记"],
+      "difficulty": "基础",
+      "source": "公共题库·古诗文"
     }
   ]
 }
