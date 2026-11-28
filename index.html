@@ -282,8 +282,8 @@ body{
           <div class="hint">点击从相册 / 本机选择图片</div>
         </div>
         <input type="file" id="file-img" accept="image/*" class="hidden" onchange="App.onImage(event)">
-        <div class="cam-row"><button type="button" class="cam-btn" onclick="document.getElementById('file-cam').click()">📷 直接拍照</button></div>
-        <input type="file" id="file-cam" accept="image/*" capture="environment" class="hidden" onchange="App.onImage(event)">
+        <div class="cam-row"><button type="button" class="cam-btn" onclick="document.getElementById('file-cam').click()">📷 直接拍照 / 选本机图片</button></div>
+        <input type="file" id="file-cam" accept="image/*" class="hidden" onchange="App.onImage(event)">
         <img id="preview" class="preview-img hidden" onclick="App.previewImg()">
         <div class="ocr-bar">
           <button class="btn btn-primary" id="vision-btn" onclick="App.runVisionOCR()">视觉识别题干（推荐·识别分数公式）</button>
