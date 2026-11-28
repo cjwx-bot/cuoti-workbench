@@ -187,6 +187,10 @@
           '</div></div>'+
           detail+
           '<div class="card-foot"><span>已复习 '+(it.reviewCount||0)+' 次</span><span class="edit">点击编辑 ›</span></div>'+
+          '<div class="card-tools" onclick="event.stopPropagation()">'+
+            '<button type="button" onclick="App.showSimilar(\''+it.id+'\')">◇ 找类似题</button>'+
+            '<button type="button" onclick="App.openExport(\''+it.id+'\')">↓ 导出本题</button>'+
+          '</div>'+
         '</div>';
       }).join('');
       area.innerHTML = html;
@@ -294,17 +298,21 @@
         knowledgePoints: document.getElementById('f-knowledge').value.split(/[、,，\s]+/).map(function(s){return s.trim();}).filter(Boolean),
         source: document.getElementById('f-source').value.trim()
       };
+      var saved = null, isNew = false;
       if (this.editingId) {
         data.mastery = document.getElementById('f-mastery').value;
-        Store.update(this.editingId, data);
+        saved = Store.update(this.editingId, data);
         this.toast('已更新');
       } else {
         data.mastery = 'unmastered';
-        Store.create(data);
-        this.toast('已保存');
+        saved = Store.create(data);
+        isNew = true;
+        this.toast('已收入错题库');
       }
       this.editingId = '';
       this.go('home');
+      // 新收录后按错因自动推荐类似题（编辑更新不打断用户）
+      if (isNew && saved && saved.id) this.showSimilar(saved.id);
     },
 
     del: function () {
@@ -610,6 +618,176 @@
     fillQuestionRawHtml: function (html) {
       var el = document.getElementById('f-question');
       if (el) el.innerHTML = html;
+    },
+
+    /* ---------- 按错因推荐类似题 ---------- */
+    // 加权匹配：错因 4 分、同学科 2 分、知识点交集每个 2 分、难度 1 分；按得分降序取前若干。
+    simScore: function (src, q) {
+      var s = 0;
+      if (src.errorType && q.errorType === src.errorType) s += 4;
+      if (src.subject && q.subject === src.subject) s += 2;
+      var srcKp = (src.knowledgePoints || []).map(function (x) { return String(x).trim(); }).filter(Boolean);
+      var qKp = (q.knowledgePoints || []).map(function (x) { return String(x).trim(); }).filter(Boolean);
+      qKp.forEach(function (k) { if (srcKp.some(function (a) { return a && (k.indexOf(a) >= 0 || a.indexOf(k) >= 0); })) s += 2; });
+      if (src.difficulty && q.difficulty === src.difficulty) s += 1;
+      return s;
+    },
+    showSimilar: function (id) {
+      var self = this;
+      var src = Store.get(id);
+      if (!src) { this.toast('错题不存在'); return; }
+      this.similarSourceId = id;
+      var mask = document.getElementById('similar-mask');
+      var modal = document.getElementById('similar-modal');
+      var area = document.getElementById('similar-area');
+      var title = document.getElementById('similar-title');
+      if (!mask || !modal || !area) return;
+      var showList = function () {
+        var items = self.bankItems || [];
+        var scored = items.map(function (q, idx) { return { q: q, idx: idx, s: self.simScore(src, q) }; })
+          .filter(function (r) { return r.s > 0; })
+          .sort(function (a, b) { return b.s - a.s; })
+          .slice(0, 8);
+        title.textContent = '按错因推荐类似题';
+        var meta = '<div class="sim-meta">当前错题：'+esc(src.errorType||'未标注错因')+' · '+esc(src.subject||'未分类')+
+          (src.knowledgePoints&&src.knowledgePoints.length ? ' · '+esc(src.knowledgePoints.slice(0,3).join('、')) : '')+'</div>';
+        if (!scored.length) {
+          area.innerHTML = meta + '<div class="state"><div class="big">◇</div><h3>题库暂无匹配题目</h3><p>可直接收录本题，后续题库扩充后再查看推荐</p></div>';
+        } else {
+          var html = meta + '<div class="sim-note">依据错因、学科、知识点与难度匹配，共 '+scored.length+' 道；点击可加入本机错题库。</div>';
+          html += scored.map(function (r) {
+            var q = r.q;
+            return '<div class="sim-card">'+
+              '<div class="sim-head"><span class="badge b-subject">'+esc(q.subject||'未分类')+'</span>'+
+              '<span class="badge b-error">'+esc(q.errorType||'例题')+'</span>'+
+              '<span class="sim-score">匹配 '+r.s+'</span></div>'+
+              '<div class="qtext">'+esc(q.questionText||'')+'</div>'+
+              '<div class="tags">'+esc((q.knowledgePoints||[]).join(' · '))+'</div>'+
+              '<button class="btn btn-ghost btn-block" style="margin-top:8px" onclick="App.addSimilar('+r.idx+')">＋ 加入错题库</button>'+
+            '</div>';
+          }).join('');
+          area.innerHTML = html;
+        }
+        mask.classList.remove('hidden'); modal.classList.remove('hidden');
+      };
+      if (!this.bankItems || !this.bankItems.length) {
+        // 题库未加载时先加载，成功与否都展示（无题库则提示）
+        area.innerHTML = '<div class="state"><div class="big">◌</div><h3>正在匹配题库…</h3></div>';
+        mask.classList.remove('hidden'); modal.classList.remove('hidden');
+        var originLoad = this.loadBank;
+        // loadBank 内部会 renderBank，此处只需等待其完成后重绘推荐
+        var self2 = this;
+        var wait = setInterval(function () {
+          if (self2.bankItems && self2.bankItems.length) { clearInterval(wait); showList(); }
+          else if (document.getElementById('bank-area') && document.getElementById('bank-area').innerHTML.indexOf('题库加载失败') >= 0) { clearInterval(wait); showList(); }
+        }, 200);
+        setTimeout(function () { clearInterval(wait); showList(); }, 4000);
+        originLoad.call(this);
+      } else {
+        showList();
+      }
+    },
+    closeSimilar: function () {
+      document.getElementById('similar-mask').classList.add('hidden');
+      document.getElementById('similar-modal').classList.add('hidden');
+    },
+    addSimilar: function (idx) {
+      this.addBankItem(idx);
+      this.toast('已加入本机错题库，可继续查看其他推荐');
+    },
+
+    /* ---------- 导出为图片 / PDF 保存本机 ---------- */
+    openExport: function (id) {
+      this.exportId = id || '';
+      var mask = document.getElementById('export-mask');
+      var modal = document.getElementById('export-modal');
+      var scope = document.getElementById('export-scope');
+      if (scope) scope.textContent = id ? '范围：当前这道错题' : '范围：全部错题';
+      if (mask && modal) { mask.classList.remove('hidden'); modal.classList.remove('hidden'); }
+    },
+    closeExport: function () {
+      document.getElementById('export-mask').classList.add('hidden');
+      document.getElementById('export-modal').classList.add('hidden');
+    },
+    exportSelected: function (format) {
+      var self = this;
+      var list = this.exportId ? [Store.get(this.exportId)].filter(Boolean) : Store.list();
+      if (!list.length) { this.toast('暂无可导出的错题'); return; }
+      this.closeExport();
+      this.toast('正在生成'+(format==='pdf'?'PDF':'图片')+'，请稍候…');
+      var stage = document.getElementById('export-stage');
+      if (!stage) { this.toast('导出组件不可用'); return; }
+      stage.innerHTML = this.buildExportDoc(list);
+      // 让浏览器完成布局后再截图
+      setTimeout(function () {
+        if (typeof html2canvas !== 'function') { self.toast('导出组件未加载，请检查网络'); stage.innerHTML=''; return; }
+        html2canvas(stage, {
+          backgroundColor:'#ffffff', scale:2, useCORS:true, logging:false,
+          onclone: function (doc) {
+            var n = doc.getElementById('export-stage');
+            if (n) { n.style.left = '0px'; n.style.top = '0px'; n.style.zIndex = '9999'; }
+          }
+        })
+          .then(function (canvas) {
+            var stamp = new Date().toISOString().slice(0,10);
+            if (format === 'png') {
+              var link = document.createElement('a');
+              link.download = '错题_'+(self.exportId?'单题':'合集')+'_'+stamp+'.png';
+              link.href = canvas.toDataURL('image/png');
+              document.body.appendChild(link); link.click(); document.body.removeChild(link);
+              self.toast('图片已保存到本机下载目录');
+            } else {
+              self.canvasToPDF(canvas, '错题_'+(self.exportId?'单题':'合集')+'_'+stamp+'.pdf');
+              self.toast('PDF 已保存到本机下载目录');
+            }
+            stage.innerHTML='';
+          })
+          .catch(function (err) { self.toast('导出失败：'+String(err&&err.message||err).slice(0,30)); stage.innerHTML=''; console.error(err); });
+      }, 300);
+    },
+    buildExportDoc: function (items) {
+      var dateStr = new Date().toLocaleDateString('zh-CN');
+      var rows = items.map(function (it, i) {
+        var qHtml = it.questionHtml ? sanitizeVisionHtml(it.questionHtml) : esc(it.questionText || '（见照片）');
+        var img = it.imagePath ? '<img class="ex-img" src="'+it.imagePath+'">' : '';
+        var ans = it.correctAnswer ? '<div class="ex-ans"><b>正确答案 / 解析：</b>'+esc(it.correctAnswer)+'</div>' : '';
+        var wrong = it.myAnswer ? '<div class="ex-wrong"><b>我的错答：</b>'+esc(it.myAnswer)+'</div>' : '';
+        var kp = (it.knowledgePoints||[]).length ? '<div class="ex-kp">知识点：'+esc(it.knowledgePoints.join('、'))+'</div>' : '';
+        return '<div class="ex-item">'+
+          '<div class="ex-head"><span class="ex-no">第 '+(i+1)+' 题</span>'+
+            '<span class="ex-tag">'+esc(it.subject||'未分类')+'</span>'+
+            '<span class="ex-tag">错因：'+esc(it.errorType||'未标注')+'</span>'+
+            '<span class="ex-tag">难度：'+esc(it.difficulty||'未标注')+'</span></div>'+
+          '<div class="ex-q">'+qHtml+'</div>'+img+wrong+ans+kp+
+        '</div>';
+      }).join('');
+      return '<div class="ex-doc"><div class="ex-title">错题集</div>'+
+        '<div class="ex-sub">共 '+items.length+' 题 · 生成日期 '+dateStr+' · 初中生错题工作台</div>'+
+        rows+'</div>';
+    },
+    canvasToPDF: function (canvas, filename) {
+      var JsPDF = (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
+      if (!JsPDF) { this.toast('PDF 组件未加载'); return; }
+      var pdf = new JsPDF({ orientation:'portrait', unit:'pt', format:'a4' });
+      var pageW = pdf.internal.pageSize.getWidth();
+      var pageH = pdf.internal.pageSize.getHeight();
+      var margin = 24;
+      var drawW = pageW - margin * 2;
+      var scale = drawW / canvas.width;
+      var sliceH = Math.floor((pageH - margin * 2) / scale); // 每页对应的源图像素高
+      var y = 0, first = true;
+      while (y < canvas.height) {
+        var h = Math.min(sliceH, canvas.height - y);
+        var tmp = document.createElement('canvas');
+        tmp.width = canvas.width; tmp.height = h;
+        var ctx = tmp.getContext('2d');
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, tmp.width, tmp.height);
+        ctx.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+        if (!first) pdf.addPage();
+        pdf.addImage(tmp.toDataURL('image/png'), 'PNG', margin, margin, drawW, h * scale);
+        first = false; y += h;
+      }
+      pdf.save(filename);
     },
 
     /* ---------- 公共题库（GitHub 只读 JSON，不含学生数据） ---------- */
