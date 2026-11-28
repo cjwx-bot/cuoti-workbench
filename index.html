@@ -169,6 +169,29 @@ body{
 .ocr-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .ocr-tip{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.5}
 
+/* 卡片操作按钮 */
+.card-tools{display:flex;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.card-tools button{flex:1;border:1px solid var(--line);background:var(--card);border-radius:9px;padding:7px 4px;font-size:12px;color:var(--blue-d);cursor:pointer}
+.card-tools button:active{background:var(--blue-l)}
+
+/* 类似题推荐 */
+.sim-meta{font-size:12px;color:var(--muted);background:var(--blue-l);border-radius:10px;padding:9px 12px;margin-bottom:10px}
+.sim-note{font-size:11px;color:var(--hint);margin-bottom:10px;line-height:1.5}
+.sim-card{border:1px solid var(--line);border-radius:12px;padding:13px;margin-bottom:10px;background:var(--card)}
+.sim-head{display:flex;align-items:center;gap:6px;margin-bottom:7px;flex-wrap:wrap}
+.sim-score{font-size:11px;color:var(--green);margin-left:auto}
+.sim-card .qtext{font-size:14px;line-height:1.6;word-break:break-word}
+.sim-card .tags{margin-top:7px}
+
+/* 导出选项 */
+.export-opt{display:flex;gap:10px;margin:12px 0}
+.export-opt button{flex:1;padding:16px 10px;border:1px solid var(--line);border-radius:14px;background:var(--card);cursor:pointer;text-align:center;color:var(--ink);font-size:14px}
+.export-opt button:active{background:var(--blue-l)}
+.export-opt .big{font-size:22px;display:block;margin-bottom:4px}
+
+/* 离屏导出画布 */
+#export-stage{position:fixed;left:-10000px;top:0;width:794px;background:#fff;z-index:-1}
+
 /* 统计 */
 .stat-card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px;margin-bottom:12px}
 .stat-card h4{margin:0 0 14px;font-size:15px}
@@ -237,7 +260,7 @@ body{
       <button onclick="App.go('bank')"><span class="ic ic-bank">库</span>公共题库</button>
     </div>
 
-    <div class="syncbar" id="syncbar">存储模式：<b>本机浏览器</b> · <a href="#" onclick="App.openSync();return false">导入/导出与同步设置</a></div>
+    <div class="syncbar" id="syncbar">存储模式：<b>本机浏览器</b> · <a href="#" onclick="App.openSync();return false">备份/迁移</a> · <a href="#" onclick="App.openExport('');return false">导出图片/PDF</a></div>
 
     <div class="filters">
       <input id="f-keyword" type="search" placeholder="搜索题干 / 知识点 / 答案" oninput="App.renderList()">
@@ -423,8 +446,52 @@ body{
   <button class="btn btn-ghost btn-block" onclick="App.closeSync()">关闭</button>
 </div>
 
+<!-- 类似题推荐弹窗 -->
+<div class="modal-mask hidden" id="similar-mask" onclick="App.closeSimilar()"></div>
+<div class="modal hidden" id="similar-modal">
+  <h3 id="similar-title">按错因推荐类似题</h3>
+  <div id="similar-area"></div>
+  <button class="btn btn-ghost btn-block" style="margin-top:10px" onclick="App.closeSimilar()">关闭</button>
+</div>
+
+<!-- 导出保存弹窗 -->
+<div class="modal-mask hidden" id="export-mask" onclick="App.closeExport()"></div>
+<div class="modal hidden" id="export-modal">
+  <h3>导出保存至本机</h3>
+  <p style="font-size:13px;color:var(--muted);margin:0" id="export-scope"></p>
+  <div class="export-opt">
+    <button onclick="App.exportSelected('png')"><span class="big">▧</span>保存为图片</button>
+    <button onclick="App.exportSelected('pdf')"><span class="big">▤</span>保存为 PDF</button>
+  </div>
+  <p style="font-size:11px;color:var(--hint);margin:0 0 12px">文件将下载到本机浏览器默认下载目录，含题干、错因、错答与解析；分数按上下结构排版。</p>
+  <button class="btn btn-ghost btn-block" onclick="App.closeExport()">取消</button>
+</div>
+
+<!-- 离屏导出画布（不显示，仅供截图） -->
+<div id="export-stage"></div>
+<style>
+.ex-doc{width:794px;padding:48px 56px;background:#fff;color:#1f2329;font-family:"Microsoft YaHei","PingFang SC",sans-serif}
+.ex-title{text-align:center;font-size:30px;font-weight:700;letter-spacing:4px;color:#1f2329;margin-bottom:8px}
+.ex-sub{text-align:center;font-size:13px;color:#8f959e;margin-bottom:28px;padding-bottom:16px;border-bottom:2px solid #2b5aed}
+.ex-item{border:1px solid #e5e8eb;border-radius:12px;padding:20px 22px;margin-bottom:18px;page-break-inside:avoid}
+.ex-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.ex-no{font-size:15px;font-weight:700;color:#2b5aed}
+.ex-tag{font-size:12px;color:#646a73;background:#f2f3f5;border-radius:6px;padding:3px 8px}
+.ex-q{font-size:16px;line-height:1.9;word-break:break-word}
+.ex-q .frac{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;margin:0 3px;line-height:1.1}
+.ex-q .frac .n{border-bottom:1px solid #1f2329;padding:0 3px}
+.ex-q .frac .d{padding:0 3px}
+.ex-q sup{font-size:.72em}.ex-q sub{font-size:.72em}
+.ex-img{max-width:100%;height:auto;border-radius:8px;margin:12px 0;display:block}
+.ex-wrong{font-size:14px;color:#d4380d;margin-top:10px}
+.ex-ans{font-size:14px;color:#237804;margin-top:8px}
+.ex-kp{font-size:12px;color:#8f959e;margin-top:10px}
+</style>
+
 <div class="toast hidden" id="toast"></div>
 
+<script src="vendor/html2canvas.min.js"></script>
+<script src="vendor/jspdf.umd.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
