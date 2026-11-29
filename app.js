@@ -263,14 +263,41 @@
       var self = this;
       var reader = new FileReader();
       reader.onload = function (e) {
-        self.currentImage = e.target.result;
-        var p = document.getElementById('preview');
-        p.src = self.currentImage; p.classList.remove('hidden');
-        document.getElementById('imgbox').classList.add('hidden');
-        self.clearOCRReview();
-        self.toast('图片已就绪，可点 OCR 识别');
+        var raw = e.target.result;
+        // 压缩原图：手机照片常达 3-8MB，base64 后超出云函数 4MB 限制，微信 WebView 会直接报网络错误。
+        // 视觉模型识别整页试卷，1600px 长边 + JPEG 0.82 足够清晰，且把请求体压到几百 KB。
+        var img = new Image();
+        img.onload = function () {
+          try {
+            var maxSide = 1600;
+            var w = img.width, h = img.height;
+            var scale = Math.min(1, maxSide / Math.max(w, h));
+            var cw = Math.max(1, Math.round(w * scale));
+            var ch = Math.max(1, Math.round(h * scale));
+            var canvas = document.createElement('canvas');
+            canvas.width = cw; canvas.height = ch;
+            var ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cw, ch);
+            ctx.drawImage(img, 0, 0, cw, ch);
+            self.currentImage = canvas.toDataURL('image/jpeg', 0.82);
+          } catch (ce) {
+            self.currentImage = raw;
+          }
+          self.showPickedImage();
+        };
+        img.onerror = function () { self.currentImage = raw; self.showPickedImage(); };
+        img.src = raw;
       };
       reader.readAsDataURL(file);
+    },
+
+    showPickedImage: function () {
+      var p = document.getElementById('preview');
+      p.src = this.currentImage; p.classList.remove('hidden');
+      document.getElementById('imgbox').classList.add('hidden');
+      this.clearOCRReview();
+      var kb = Math.round(this.currentImage.length * 0.75 / 1024);
+      this.toast('图片已就绪（已压缩 ' + kb + ' KB），可点视觉识别');
     },
 
     previewImg: function () {
@@ -579,7 +606,7 @@
         var show = friendly + '〔' + detail + '〕';
         status.textContent = '视觉识别失败：' + show;
         if (confEl) confEl.innerHTML = '<b style="color:#e74c3c">识别失败：' + show + '</b>';
-        self.toast('识别失败：' + friendly);
+        self.toast('识别失败：' + show);
         console.error('[视觉识别] 完整错误：', err);
       })
       .then(function () { btn.disabled = false; });
