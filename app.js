@@ -560,10 +560,23 @@
         temperature: 0
       };
 
+      // 简单请求优先：text/plain + 口令放请求体，无自定义头 → 不触发 CORS 预检，
+      // 这是微信 WebView 唯一可行的通道。若云函数尚未升级（返回403），回退旧版 header 方式（桌面浏览器可用）。
+      var simplePayload = Object.assign({}, payload, { accessToken: VISION_PROXY_TOKEN, token: VISION_PROXY_TOKEN });
       fetch(VISION_ENDPOINT, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Access-Token': VISION_PROXY_TOKEN },
-        body: JSON.stringify(payload)
+        headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify(simplePayload)
+      })
+      .then(function (r) {
+        if (r.status === 403) {
+          return fetch(VISION_ENDPOINT, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Access-Token': VISION_PROXY_TOKEN },
+            body: JSON.stringify(payload)
+          });
+        }
+        return r;
       })
       .then(function (r) {
         return r.json().then(function (d) { if (!r.ok) throw new Error(d.message || d.error || ('HTTP ' + r.status)); return d; });
@@ -624,23 +637,24 @@
         if (status) status.textContent = '自检完成，结果见下方红框';
         console.log(text);
       }
-      var ping = JSON.stringify({ model: VISION_MODELS[0], messages: [{ role: 'user', content: 'ping' }], max_tokens: 5 });
+      var pingBody = JSON.stringify({ model: VISION_MODELS[0], messages: [{ role: 'user', content: 'ping' }], max_tokens: 5 });
+      var pingWithToken = JSON.stringify({ model: VISION_MODELS[0], messages: [{ role: 'user', content: 'ping' }], max_tokens: 5, accessToken: VISION_PROXY_TOKEN, token: VISION_PROXY_TOKEN });
       log('开始…');
       // ① 域名可达性（GET 405 为正常）
       fetch(VISION_ENDPOINT, { method: 'GET' })
         .then(function (r) { log('① 域名可达：HTTP ' + r.status + (r.status === 405 ? '（正常）' : '')); })
         .catch(function (e) { log('① 域名不可达：' + String(e && e.message || e)); })
-        // ② 简单请求 POST（text/plain，无自定义头，无需预检）
+        // ② 简单请求 + 口令放请求体（text/plain，无自定义头，无预检）——新版视觉识别走的路径
         .then(function () {
-          return fetch(VISION_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: ping })
-            .then(function (r) { log('② 简单POST：HTTP ' + r.status + '（403=云函数拒匿名，属正常）'); })
-            .catch(function (e) { log('② 简单POST失败：' + String(e && e.message || e)); });
+          return fetch(VISION_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: pingWithToken })
+            .then(function (r) { log('② 简单请求+口令：HTTP ' + r.status + (r.ok ? '（云函数已升级，可用）' : '（云函数待升级，需部署新版）')); })
+            .catch(function (e) { log('② 简单请求失败：' + String(e && e.message || e)); });
         })
-        // ③ 带自定义头的 POST（触发预检）——这是视觉识别实际走的路径
+        // ③ 旧通道对照：带自定义头触发预检（微信内预期失败，仅作对比）
         .then(function () {
-          return fetch(VISION_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Access-Token': VISION_PROXY_TOKEN }, body: ping })
-            .then(function (r) { return r.text().then(function (t) { log('③ 令牌POST：HTTP ' + r.status + ' ' + t.slice(0, 50)); }); })
-            .catch(function (e) { log('③ 令牌POST失败（预检被拦）：' + String(e && e.message || e)); });
+          return fetch(VISION_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Access-Token': VISION_PROXY_TOKEN }, body: pingBody })
+            .then(function (r) { log('③ 旧通道(预检)：HTTP ' + r.status); })
+            .catch(function (e) { log('③ 旧通道(预检)失败：' + String(e && e.message || e) + '（已知微信限制）'); });
         })
         .then(finish)
         .catch(function (e) { log('自检中断：' + String(e && e.message || e)); finish(); });
