@@ -564,15 +564,23 @@
       })
       .catch(function (err) {
         var msg = String(err && err.message || err);
-        var friendly = /Failed to fetch|NetworkError|Load failed|fetch failed/i.test(msg)
-          ? '无法连接 SiliconFlow（请检查网络）'
-          : /invalid|unauthor|token|401|403/i.test(msg)
-            ? 'API Key 无效或额度不足，请检查后重新保存'
-            : msg.slice(0, 90);
-        status.textContent = '视觉识别失败：' + friendly;
-        if (confEl) confEl.innerHTML = '<b style="color:#e74c3c">识别失败：' + friendly + '</b>';
+        var friendly;
+        if (/Failed to fetch|NetworkError|Load failed|fetch failed|network/i.test(msg)) {
+          friendly = '无法连接识别服务，请检查网络后重试';
+        } else if (/401|403|unauthor|forbidden/i.test(msg)) {
+          friendly = '服务暂不可用（访问被拒绝），请稍后重试';
+        } else if (/404|not found/i.test(msg)) {
+          friendly = '识别服务地址异常，请联系管理员';
+        } else {
+          friendly = msg.slice(0, 120);
+        }
+        // 页面内暴露真实错误摘要，便于微信内截图精准定位
+        var detail = msg.slice(0, 60);
+        var show = friendly + '〔' + detail + '〕';
+        status.textContent = '视觉识别失败：' + show;
+        if (confEl) confEl.innerHTML = '<b style="color:#e74c3c">识别失败：' + show + '</b>';
         self.toast('识别失败：' + friendly);
-        console.error(err);
+        console.error('[视觉识别] 完整错误：', err);
       })
       .then(function () { btn.disabled = false; });
     },
