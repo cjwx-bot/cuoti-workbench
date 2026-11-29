@@ -612,6 +612,40 @@
       .then(function () { btn.disabled = false; });
     },
 
+    // 网络自检：在页面内逐项探测，输出微信 WebView 的真实失败环节，便于一次截图定位。
+    diagnoseVision: function () {
+      var status = document.getElementById('ocr-status');
+      var box = document.getElementById('diag-result');
+      var lines = [];
+      function log(s) { lines.push(s); if (status) status.textContent = '自检中… ' + s; }
+      function finish() {
+        var text = '【网络自检】\n' + lines.join('\n');
+        if (box) { box.textContent = text; box.classList.remove('hidden'); }
+        if (status) status.textContent = '自检完成，结果见下方红框';
+        console.log(text);
+      }
+      var ping = JSON.stringify({ model: VISION_MODELS[0], messages: [{ role: 'user', content: 'ping' }], max_tokens: 5 });
+      log('开始…');
+      // ① 域名可达性（GET 405 为正常）
+      fetch(VISION_ENDPOINT, { method: 'GET' })
+        .then(function (r) { log('① 域名可达：HTTP ' + r.status + (r.status === 405 ? '（正常）' : '')); })
+        .catch(function (e) { log('① 域名不可达：' + String(e && e.message || e)); })
+        // ② 简单请求 POST（text/plain，无自定义头，无需预检）
+        .then(function () {
+          return fetch(VISION_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: ping })
+            .then(function (r) { log('② 简单POST：HTTP ' + r.status + '（403=云函数拒匿名，属正常）'); })
+            .catch(function (e) { log('② 简单POST失败：' + String(e && e.message || e)); });
+        })
+        // ③ 带自定义头的 POST（触发预检）——这是视觉识别实际走的路径
+        .then(function () {
+          return fetch(VISION_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Access-Token': VISION_PROXY_TOKEN }, body: ping })
+            .then(function (r) { return r.text().then(function (t) { log('③ 令牌POST：HTTP ' + r.status + ' ' + t.slice(0, 50)); }); })
+            .catch(function (e) { log('③ 令牌POST失败（预检被拦）：' + String(e && e.message || e)); });
+        })
+        .then(finish)
+        .catch(function (e) { log('自检中断：' + String(e && e.message || e)); finish(); });
+    },
+
     // 直接把 HTML 写入题干（用于视觉模型已结构化的输出）
     fillQuestionRawHtml: function (html) {
       var el = document.getElementById('f-question');
