@@ -264,40 +264,72 @@
       var reader = new FileReader();
       reader.onload = function (e) {
         var raw = e.target.result;
-        // 压缩原图：手机照片常达 3-8MB，base64 后超出云函数 4MB 限制，微信 WebView 会直接报网络错误。
-        // 视觉模型识别整页试卷，1600px 长边 + JPEG 0.82 足够清晰，且把请求体压到几百 KB。
         var img = new Image();
         img.onload = function () {
           try {
-            var maxSide = 1600;
-            var w = img.width, h = img.height;
-            var scale = Math.min(1, maxSide / Math.max(w, h));
-            var cw = Math.max(1, Math.round(w * scale));
-            var ch = Math.max(1, Math.round(h * scale));
-            var canvas = document.createElement('canvas');
-            canvas.width = cw; canvas.height = ch;
-            var ctx = canvas.getContext('2d');
-            ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cw, ch);
-            ctx.drawImage(img, 0, 0, cw, ch);
-            self.currentImage = canvas.toDataURL('image/jpeg', 0.82);
+            self._pickedImg = img; // 留存原图，供识别失败时降档重试
+            self.compressToLimit(img, 400, function (data, kb) {
+              self.currentImage = data;
+              self.showPickedImage(kb);
+            });
           } catch (ce) {
             self.currentImage = raw;
+            self.showPickedImage();
           }
-          self.showPickedImage();
         };
-        img.onerror = function () { self.currentImage = raw; self.showPickedImage(); };
+        // onload 不触发时（部分微信 WebView 对 base64 图片解码异常），用 FileReader 原始 dataURL 再试一次
+        img.onerror = function () {
+          var img2 = new Image();
+          img2.onload = function () {
+            try {
+              self._pickedImg = img2;
+              self.compressToLimit(img2, 400, function (data, kb) {
+                self.currentImage = data; self.showPickedImage(kb);
+              });
+            } catch (ce2) { self.currentImage = raw; self.showPickedImage(); }
+          };
+          img2.onerror = function () { self.currentImage = raw; self.showPickedImage(); };
+          img2.src = raw;
+        };
         img.src = raw;
       };
       reader.readAsDataURL(file);
     },
 
-    showPickedImage: function () {
+    // 多级强制压缩：逐级降低边长与质量，直到 JPEG 体积 ≤ maxKB，避免微信 WebView 因超大 body 报 Load failed。
+    compressToLimit: function (img, maxKB, callback) {
+      var sides = [1400, 1200, 1000, 820, 680];
+      var quals = [0.78, 0.72, 0.66, 0.58, 0.5];
+      var best = null;
+      function step(i) {
+        if (i >= sides.length) { callback(best.data, best.kb); return; }
+        var w = img.width, h = img.height;
+        var scale = Math.min(1, sides[i] / Math.max(w, h));
+        var cw = Math.max(1, Math.round(w * scale)), ch = Math.max(1, Math.round(h * scale));
+        var canvas = document.createElement('canvas');
+        canvas.width = cw; canvas.height = ch;
+        var ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cw, ch);
+        ctx.drawImage(img, 0, 0, cw, ch);
+        var data = canvas.toDataURL('image/jpeg', quals[i]);
+        var kb = Math.round(data.length * 0.75 / 1024);
+        if (!best || kb < best.kb) best = { data: data, kb: kb };
+        if (kb <= maxKB) { callback(data, kb); return; }
+        step(i + 1);
+      }
+      step(0);
+    },
+
+    showPickedImage: function (kb) {
       var p = document.getElementById('preview');
       p.src = this.currentImage; p.classList.remove('hidden');
       document.getElementById('imgbox').classList.add('hidden');
       this.clearOCRReview();
-      var kb = Math.round(this.currentImage.length * 0.75 / 1024);
-      this.toast('图片已就绪（已压缩 ' + kb + ' KB），可点视觉识别');
+      if (typeof kb !== 'number') kb = Math.round(this.currentImage.length * 0.75 / 1024);
+      this.currentImageKB = kb;
+      var st = document.getElementById('ocr-status');
+      if (st) st.textContent = '图片已就绪（已压缩至 ' + kb + ' KB），可点视觉识别或普通云端识别';
+      this.toast('图片已就绪（已压缩至 ' + kb + ' KB），可点视觉识别');
     },
 
     previewImg: function () {
@@ -560,26 +592,45 @@
         temperature: 0
       };
 
-      // 简单请求优先：text/plain + 口令放请求体，无自定义头 → 不触发 CORS 预检，
-      // 这是微信 WebView 唯一可行的通道。若云函数尚未升级（返回403），回退旧版 header 方式（桌面浏览器可用）。
-      var simplePayload = Object.assign({}, payload, { accessToken: VISION_PROXY_TOKEN, token: VISION_PROXY_TOKEN });
-      fetch(VISION_ENDPOINT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain' },
-        body: JSON.stringify(simplePayload)
-      })
-      .then(function (r) {
-        if (r.status === 403) {
-          return fetch(VISION_ENDPOINT, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Access-Token': VISION_PROXY_TOKEN },
-            body: JSON.stringify(payload)
-          });
-        }
-        return r;
-      })
-      .then(function (r) {
+      var kb = this.currentImageKB || Math.round(this.currentImage.length * 0.75 / 1024);
+      status.textContent = '视觉模型识别中（图片 ' + kb + ' KB，约 3-8 秒）…';
+
+      // 发送请求：简单请求(text/plain + 口令放 body，无预检)优先；403 时回退旧版 header 方式。
+      function send(pl) {
+        var simplePayload = Object.assign({}, pl, { accessToken: VISION_PROXY_TOKEN, token: VISION_PROXY_TOKEN });
+        return fetch(VISION_ENDPOINT, {
+          method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(simplePayload)
+        })
+        .then(function (r) {
+          if (r.status === 403) {
+            return fetch(VISION_ENDPOINT, {
+              method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Access-Token': VISION_PROXY_TOKEN }, body: JSON.stringify(pl)
+            });
+          }
+          return r;
+        });
+      }
+
+      var fetchChain = send(payload).then(function (r) {
         return r.json().then(function (d) { if (!r.ok) throw new Error(d.message || d.error || ('HTTP ' + r.status)); return d; });
+      })
+      // 网络层失败（疑似 body 过大）：把图片降档重压缩后再试一次（680px/0.5），仍走同一通道。
+      .catch(function (err1) {
+        var m = String(err1 && err1.message || err1);
+        if (!/Load failed|Failed to fetch|network|NetworkError/i.test(m) || !self._pickedImg) throw err1;
+        status.textContent = '首次请求失败，正在降低图片体积重试…';
+        return new Promise(function (resolve, reject) {
+          try {
+            self.compressToLimit(self._pickedImg, 180, function (data2, kb2) {
+              var pl2 = JSON.parse(JSON.stringify(payload));
+              pl2.messages[0].content[1].image_url.url = data2;
+              status.textContent = '视觉模型识别中（已降档至 ' + kb2 + ' KB 重试）…';
+              send(pl2).then(function (r) {
+                r.json().then(function (d) { if (!r.ok) reject(new Error(d.message || d.error || ('HTTP ' + r.status))); else resolve(d); });
+              }).catch(reject);
+            });
+          } catch (e2) { reject(err1); }
+        });
       })
       .then(function (d) {
         var content = d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content || '';
