@@ -718,11 +718,13 @@
     },
 
     /* ---------- 按错因推荐类似题 ---------- */
-    // 加权匹配：错因 4 分、同学科 2 分、知识点交集每个 2 分、难度 1 分；按得分降序取前若干。
+    // 仅推荐与当前错题同一学科的题目（不夹杂其他学科）：学科不同直接不计分，直接过滤。
+    // 同学科内加权：同错因 4 分、同知识点 2 分、同难度 1 分；按得分降序取前若干。
     simScore: function (src, q) {
       var s = 0;
+      // 学科硬约束：仅同学科，避免夹杂其他学科
+      if (src.subject && q.subject && src.subject !== q.subject) return 0;
       if (src.errorType && q.errorType === src.errorType) s += 4;
-      if (src.subject && q.subject === src.subject) s += 2;
       var srcKp = (src.knowledgePoints || []).map(function (x) { return String(x).trim(); }).filter(Boolean);
       var qKp = (q.knowledgePoints || []).map(function (x) { return String(x).trim(); }).filter(Boolean);
       qKp.forEach(function (k) { if (srcKp.some(function (a) { return a && (k.indexOf(a) >= 0 || a.indexOf(k) >= 0); })) s += 2; });
@@ -751,7 +753,7 @@
         if (!scored.length) {
           area.innerHTML = meta + '<div class="state"><div class="big">◇</div><h3>题库暂无匹配题目</h3><p>可直接收录本题，后续题库扩充后再查看推荐</p></div>';
         } else {
-          var html = meta + '<div class="sim-note">依据错因、学科、知识点与难度匹配，共 '+scored.length+' 道；点击可加入本机错题库。</div>';
+          var html = meta + '<div class="sim-note">仅推荐当前学科题目，依据错因、知识点与难度匹配，共 '+scored.length+' 道；点击可加入本机错题库。</div>';
           html += scored.map(function (r) {
             var q = r.q;
             return '<div class="sim-card">'+

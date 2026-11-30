@@ -240,6 +240,11 @@ body{
   .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
   .tabbar{max-width:760px;left:50%;transform:translateX(-50%);border-radius:16px 16px 0 0}
 }
+/* 宽屏（≥1100px）：内容区与底部导航撑满视口宽度，避免界面超出屏幕边界 */
+@media(min-width:1100px){
+  .wrap{width:100%;min-width:0;max-width:none;padding:28px 32px 0}
+  .tabbar{width:100%;max-width:100%;border-radius:0}
+}
 </style>
 </head>
 <body>
